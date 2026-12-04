@@ -28,6 +28,7 @@ input:focus,select:focus,textarea:focus,button:focus-visible{outline:2px solid v
 button{font:inherit;cursor:pointer;border-radius:8px;border:1px solid var(--line);background:var(--surface);color:var(--ink);padding:10px 14px}
 button.p{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:700;width:100%;margin-top:20px}
 button:disabled{opacity:.45;cursor:not-allowed}
+select:disabled{background:var(--bg);color:var(--ink);-webkit-text-fill-color:var(--ink);opacity:1;cursor:not-allowed}
 .x{color:var(--bad);padding:8px 10px}
 .item{display:flex;justify-content:space-between;align-items:center;width:100%;text-align:left;margin:0 0 8px}
 .item>span:first-child{min-width:0;flex:1}.item .tag{flex:none;margin-left:10px}
@@ -87,7 +88,8 @@ let uid=0;
 let pendingMitraScrollId=null;
 let lastView='',savedListY=null;
 let preserveMitraScroll=false;
-const newMitra=t=>({id:++uid,manual:false,tipe:(t&&t.tipe)||'',jenis:(t&&t.jenis)||'',custom:'',nama:'',telp:'',skor:{},catatan:'',rated:false,sent:false});
+// Baris template dikunci (jenis/tipe tidak bisa diubah) kecuali template punya locked:false.
+const newMitra=t=>({id:++uid,manual:false,lockTipe:!!(t&&t.tipe&&t.locked!==false),lockJenis:!!(t&&t.jenis&&t.locked!==false),tipe:(t&&t.tipe)||'',jenis:(t&&t.jenis)||'',custom:'',nama:'',telp:'',skor:{},catatan:'',rated:false,sent:false});
 // Baris template dari config. Baris dianggap terisi kalau nama atau telp diisi; baris kosong dilewati.
 const initMitra=()=>(CFG.template&&CFG.template.length?CFG.template:[{}]).map(t=>newMitra(t));
 const isFilled=m=>!!(m.nama.trim()||m.telp.trim());
@@ -207,17 +209,17 @@ function namaField(m){
 function step2(){
   const rows=S.mitra.map((m,i)=>h('div',{class:'card','data-mitra-id':m.id},
     h('div',{class:'row'},
-      h('select',{'aria-label':'Jenis mitra',onchange:e=>{Object.assign(m,{tipe:e.target.value,jenis:'',custom:'',nama:'',telp:'',manual:false});render()}},
+      h('select',{'aria-label':'Jenis mitra',disabled:m.lockTipe?'':null,onchange:e=>{Object.assign(m,{tipe:e.target.value,jenis:'',custom:'',nama:'',telp:'',manual:false});render()}},
         h('option',{value:''},'Pilih jenis mitra'),
         ['Vendor','Mandor'].map(t=>h('option',{value:t,selected:m.tipe===t?'':null},t))),
-      S.mitra.length>1?h('button',{class:'x',type:'button','aria-label':'Hapus mitra',onclick:()=>{
+      S.mitra.length>1&&!m.lockTipe?h('button',{class:'x',type:'button','aria-label':'Hapus mitra',onclick:()=>{
         const nextMitra=S.mitra[i+1]||S.mitra[i-1];
         pendingMitraScrollId=nextMitra?nextMitra.id:null;
         preserveMitraScroll=!nextMitra;
         S.mitra.splice(i,1);
         render();
       }},'Hapus'):null),
-    m.tipe==='Vendor'?h('select',{'aria-label':'Jenis vendor',style:'margin-top:8px',onchange:e=>{Object.assign(m,{jenis:e.target.value,nama:'',telp:'',manual:false});render()}},
+    m.tipe==='Vendor'?h('select',{'aria-label':'Jenis vendor',style:'margin-top:8px',disabled:m.lockJenis?'':null,onchange:e=>{Object.assign(m,{jenis:e.target.value,nama:'',telp:'',manual:false});render()}},
       h('option',{value:''},'Pilih jenis vendor'),
       CFG.jenis.map(j=>h('option',{value:j,selected:m.jenis===j?'':null},j)),
       h('option',{value:'Others',selected:m.jenis==='Others'?'':null},'Others…')):null,
