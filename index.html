@@ -27,6 +27,7 @@ input:focus,select:focus,textarea:focus,button:focus-visible{outline:2px solid v
 .row>*{flex:1;min-width:0}.row>.x{flex:none}
 button{font:inherit;cursor:pointer;border-radius:8px;border:1px solid var(--line);background:var(--surface);color:var(--ink);padding:10px 14px}
 button.p{background:var(--accent);color:var(--accent-ink);border-color:var(--accent);font-weight:700;width:100%;margin-top:20px}
+input[readonly]{background:var(--bg);cursor:default}
 button:disabled{opacity:.45;cursor:not-allowed}
 select:disabled{background:var(--bg);color:var(--ink);-webkit-text-fill-color:var(--ink);opacity:1;cursor:not-allowed}
 .x{color:var(--bad);padding:8px 10px}
@@ -199,12 +200,30 @@ function namaField(m){
   if(!list.length||m.manual)return h('div',{},
     h('input',{placeholder:m.tipe==='Mandor'?'Nama mandor':'Nama mitra',value:m.nama,style:st,oninput:e=>{m.nama=e.target.value}}),
     why?h('div',{class:'hint',style:'display:block'},why):null,
-    list.length?h('button',{type:'button',class:'back',style:'margin-top:6px',onclick:()=>{m.manual=false;m.nama='';render()}},'‹ Cari dari daftar'):null);
+    list.length?h('button',{type:'button',class:'back',style:'margin-top:6px',onclick:()=>{m.manual=false;m.nama='';m.telp='';render()}},'‹ Cari dari daftar'):null);
   return h('div',{},
     searchPicker(list.map(r=>({label:r.nama,value:r.nama})),m.nama,m.tipe==='Mandor'?'Cari nama mandor...':'Cari nama mitra...',v=>{
-      const r=list.find(x=>x.nama===v);m.nama=r?r.nama:'';if(r&&r.telp)m.telp=r.telp;render();
+      const r=list.find(x=>x.nama===v);m.nama=r?r.nama:'';m.telp=(r&&r.telp)?r.telp:'';render();
     }),
-    h('button',{type:'button',class:'back',style:'margin-top:6px',onclick:()=>{m.manual=true;m.nama='';render()}},'Lainnya (ketik manual)'));
+    h('button',{type:'button',class:'back',style:'margin-top:6px',onclick:()=>{m.manual=true;m.nama='';m.telp='';render()}},'Lainnya (ketik manual)'));
+}
+// Nomor dari tab Mitra untuk nama yang dipilih dari daftar (kosong kalau mitra custom / nomor belum ada).
+function telpRef(m){
+  if(m.manual||!m.nama)return '';
+  const r=refFor(m).find(x=>x.nama===m.nama);
+  return r&&r.telp?r.telp:'';
+}
+// Mitra dipilih dari daftar (bukan custom): nomor dikunci dan tidak wajib; hanya terisi kalau ada di tab Mitra.
+function fromList(m){
+  return !m.manual&&!!m.nama&&refFor(m).some(x=>x.nama===m.nama);
+}
+function phoneBlock(m){
+  const list=fromList(m),auto=telpRef(m);
+  if(list)m.telp=auto; // dikunci: selalu ikut data tab Mitra (kosong kalau belum ada)
+  return [
+    h('input',{placeholder:list?'No telp/HP (otomatis)':'No telp/HP','aria-label':'No telp/HP',type:'tel',inputmode:'tel',value:m.telp,style:'margin-top:8px',readonly:list?'':null,oninput:e=>{m.telp=e.target.value}}),
+    list?h('div',{class:'hint',style:'display:block'},auto?'Nomor otomatis dari data mitra.':'Nomor belum ada di data mitra. Tidak wajib diisi.'):null
+  ];
 }
 function step2(){
   const rows=S.mitra.map((m,i)=>h('div',{class:'card','data-mitra-id':m.id},
@@ -225,7 +244,7 @@ function step2(){
       h('option',{value:'Others',selected:m.jenis==='Others'?'':null},'Others…')):null,
     m.tipe==='Vendor'&&m.jenis==='Others'?h('input',{placeholder:'Tulis jenis vendor',value:m.custom,style:'margin-top:8px',oninput:e=>{m.custom=e.target.value}}):null,
     namaField(m),
-    h('input',{placeholder:'No telp/HP',type:'tel',inputmode:'tel',value:m.telp,style:'margin-top:8px',oninput:e=>{m.telp=e.target.value}})
+    phoneBlock(m)
   ));
   return h('div',{},
     h('button',{class:'back',onclick:()=>go(1)},'‹ Info proyek'),
@@ -236,8 +255,8 @@ function step2(){
     h('button',{class:'p',onclick:()=>{
       const act=active();
       if(!act.length){S.err='Isi minimal satu mitra.';return render()}
-      const bad=act.some(m=>!m.tipe||(m.tipe==='Vendor'&&!jenisOf(m))||!m.nama.trim()||!m.telp.trim());
-      if(bad){S.err='Mitra yang diisi perlu jenis, nama, dan nomor telepon. Kosongkan barisnya kalau tidak ada.';return render()}
+      const bad=act.some(m=>!m.tipe||(m.tipe==='Vendor'&&!jenisOf(m))||!m.nama.trim()||(!fromList(m)&&!m.telp.trim()));
+      if(bad){S.err='Mitra yang diisi perlu jenis dan nama (mitra custom juga perlu nomor telepon). Kosongkan barisnya kalau tidak ada.';return render()}
       go(3)}},'Lanjut: beri penilaian'))
 }
 
