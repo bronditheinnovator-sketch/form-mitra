@@ -57,7 +57,7 @@ select:disabled{background:var(--bg);color:var(--ink);-webkit-text-fill-color:va
 /* Backend. Urutan: (1) di dalam Apps Script -> google.script.run
    (2) API_URL terisi -> fetch ke Web App (untuk hosting di luar Apps Script, aman untuk browser dengan banyak akun Google)
    (3) lainnya -> mode preview dengan data tiruan (tidak mengirim apa pun). */
-const ENV_LABEL='TEST'; // isi "TEST" di salinan uji: judul tab diberi awalan dan muncul pita peringatan di atas halaman
+const ENV_LABEL=''; // isi "TEST" di salinan uji: judul tab diberi awalan dan muncul pita peringatan di atas halaman
 if(ENV_LABEL){
   document.title='['+ENV_LABEL+'] '+document.title;
   const bar=document.createElement('div');bar.className='envbar';bar.textContent='MODE '+ENV_LABEL+' – data tidak masuk ke sistem utama';
