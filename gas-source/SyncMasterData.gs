@@ -241,7 +241,8 @@ function getSubmissionMasterFailures_(payload) {
   (payload.mitra || []).forEach(m => {
     const jenis = masterNorm_(m.tipe) === 'vendor' ? applyOne_(mapJenis, m.jenis) : '';
     const key = masterSubmissionKey_(m.nama, m.tipe, jenis, payload.lokasi, m.telp, m.mitraPageId);
-    const matches = rows.filter(row => masterSubmissionKey_(row[col.nama], row[col.tipe], row[col['jenis vendor']], row[col.lokasi], row[col['no telp']]) === key);
+    const parentIdCol = col[masterNorm_(MASTER_COL_PARENT_ID)];
+    const matches = rows.filter(row => masterSubmissionKey_(row[col.nama], row[col.tipe], row[col['jenis vendor']], row[col.lokasi], row[col['no telp']], parentIdCol === undefined ? '' : row[parentIdCol]) === key);
     const status = matches.length ? String(matches[matches.length - 1][col[masterNorm_(MASTER_COL_SYNC)]] || '') : 'ERROR: Baris master tidak ditemukan';
     if (status !== 'OK') failed.push({ nama: String(m.nama || ''), error: status || 'Master belum tersinkron' });
   });
