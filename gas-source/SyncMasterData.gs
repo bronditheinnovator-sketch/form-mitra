@@ -199,7 +199,10 @@ function appendSubmissionMitraRows_(payload) {
       const existingRows = matchesByKey[key] || [];
       if (existingRows.length) {
         // Tandai ulang agar relasi proyek terbaru ikut diproses, tanpa membuat baris master duplikat.
-        existingRows.filter(rn => rn > 0).forEach(rn => sh.getRange(rn, statusCol).setValue('PENDING'));
+        existingRows.filter(rn => rn > 0).forEach(rn => {
+          if (submittedRoleId) sh.getRange(rn, col[masterNorm_(MASTER_COL_ROLE_ID)] + 1).setValue(submittedRoleId);
+          sh.getRange(rn, statusCol).setValue('PENDING');
+        });
         return;
       }
       const rec = {};
@@ -388,7 +391,19 @@ function syncMasterDataToNotion() {
       if (personId) {
         Object.keys(existingPeople).filter(nm => nm !== 'byId').some(nm => {
           const found = (existingPeople[nm] || []).find(p => p.id === personId);
-          if (found) { priorRoles = found.roleIds.slice(); return true; }
+          if (found) {
+            priorRoles = found.roleIds.slice();
+            // Role global menggantikan role spesifik lokasi dengan jenis yang sama pada personil ini.
+            if (!role.lokasi) {
+              priorRoles = priorRoles.filter(id => {
+                const previousRole = roleData.byId[id];
+                return !(previousRole && previousRole.lokasi &&
+                  previousRole.tipe === role.tipe &&
+                  masterNorm_(previousRole.jenis) === masterNorm_(role.jenis));
+              });
+            }
+            return true;
+          }
           return false;
         });
       }
