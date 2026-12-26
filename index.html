@@ -269,7 +269,7 @@ function telpRef(m){
 }
 // Mitra dipilih dari daftar (bukan custom): nomor dikunci dan tidak wajib; hanya terisi kalau ada di tab Mitra.
 function fromList(m){
-  return !m.manual&&!!m.nama&&!!m.mitraPageId&&refFor(m).some(x=>x.id===m.mitraPageId);
+  return !m.manual&&!!m.nama&&refFor(m).some(x=>m.mitraPageId?x.id===m.mitraPageId:(x.mode==='legacy'&&x.nama===m.nama));
 }
 function phoneBlock(m){
   const list=fromList(m),auto=telpRef(m);
