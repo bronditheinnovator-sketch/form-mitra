@@ -143,23 +143,57 @@ function getProyek_() {
 
 // Daftar nama mitra/mandor. Error dilempar ke getConfig (form tetap jalan dengan input nama manual).
 function getMitraRef_() {
-  try {
-    const cache = CacheService.getScriptCache();
-    const hit = cache.get('mitraRef');
-    if (hit) return JSON.parse(hit);
+  const cache = CacheService.getScriptCache();
+  const hit = cache.get('mitraRef');
+  if (hit) return JSON.parse(hit);
 
-    const out = readTab_(getProp_('SHEET_NAME') || 'Mitra').map(r => ({
+  let out = [];
+  try {
+    // Baca halaman personil langsung agar parent-only tetap muncul meskipun tidak punya relasi role di Sheet.
+    const pages = queryAll_(MASTER_DB_MITRA_ID);
+    const roles = masterGetRoleIndex_().byId;
+    pages.forEach(page => {
+      const props = page.properties || {};
+      const parentProp = prop_(page, 'Parent item');
+      const parentIds = parentProp && parentProp.type === 'relation' ? parentProp.relation.map(x => x.id) : [];
+      if (parentIds.length) return; // Sub-item bukan opsi nama; yang dipilih selalu parent.
+      const childProp = prop_(page, 'Sub-item');
+      const childIds = childProp && childProp.type === 'relation' ? childProp.relation.map(x => x.id) : [];
+      const name = masterTitle_(page, 'Nama');
+      if (!name) return;
+      const phoneProp = prop_(page, 'Phone');
+      const telp = phoneProp && phoneProp.type === 'phone_number' ? phoneProp.phone_number || '' : '';
+      const roleProp = prop_(page, 'DB Role Mitra');
+      const roleIds = roleProp && roleProp.type === 'relation' ? roleProp.relation.map(x => x.id) : [];
+
+      // Halaman parent (termasuk parent tanpa anak) hanya menjadi opsi nama.
+      if (childIds.length || !roleIds.length) {
+        out.push({ id: page.id, nama: name, tipe: '', jenis: '', lokasi: '', telp: telp, mode: 'parent' });
+        return;
+      }
+
+      // Legacy: satu halaman dapat memiliki beberapa role; pertahankan satu opsi per role dengan Page ID yang sama.
+      roleIds.forEach(roleId => {
+        const role = roles[roleId];
+        if (!role) return;
+        out.push({ id: page.id, nama: name, tipe: role.tipe, jenis: role.jenis, lokasi: role.lokasi, telp: telp, mode: 'legacy' });
+      });
+    });
+  } catch (notionError) {
+    // Kompatibilitas fallback: jika API Notion sementara gagal, gunakan daftar Sheet legacy.
+    console.error('getMitraRef_ Notion fallback: ' + notionError.message);
+    out = readTab_(getProp_('SHEET_NAME') || 'Mitra').map(r => ({
+      id: r['ID Halaman Notion Mitra'] || '',
       nama: r['nama'] || r['nama mitra'] || '',
       tipe: r['tipe'] || r['jenis mitra'] || '',
       jenis: r['jenis vendor'] || '',
       lokasi: r['lokasi'] || '',
-      telp: r['no telp'] || r['telp'] || r['no hp'] || ''
+      telp: r['no telp'] || r['telp'] || r['no hp'] || '',
+      mode: 'legacy'
     })).filter(r => r.nama && r.tipe);
-    try { cache.put('mitraRef', JSON.stringify(out), 300); } catch (e) {}
-    return out;
-  } catch (e) {
-    throw e;
   }
+  try { cache.put('mitraRef', JSON.stringify(out), 300); } catch (e) {}
+  return out;
 }
 
 function normalizeRoleLabel_(value) {
