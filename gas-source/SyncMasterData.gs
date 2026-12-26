@@ -388,6 +388,12 @@ function syncMasterDataToNotion() {
             properties: { 'DB Role Mitra': { relation: [] } }
           });
           selected.roleIds = [];
+          const migratedChild = (existingPeople[masterNorm_(selected.name)] || [])
+            .find(p => p.parentId === selectedParentId && p.roleIds.indexOf(role.id) >= 0);
+          if (migratedChild) {
+            rowMeta.push({ row: sheetRow, personId: migratedChild.id, roleId: role.id, status: 'OK' });
+            return;
+          }
         }
         const childId = masterCreatePerson_({ name: name, phone: phone, roleIds: [role.id], parentId: selectedParentId });
         const childRec = { id: childId, name: name, phone: phone, roleIds: [role.id], parentId: selectedParentId, subItemIds: [] };
