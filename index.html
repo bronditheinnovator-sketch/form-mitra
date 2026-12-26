@@ -110,12 +110,12 @@ const qsOf=m=>CFG.form[m.tipe]||[];
 const vendorRoleOptions=()=>{
   const roles=(CFG.jenis||[]), loc=norm(S.lokasi), applicable=roles.filter(r=>!r.lokasi||!loc||norm(r.lokasi)===loc);
   const chosen={};
-  applicable.forEach(r=>{const key=norm(r.label);if(!chosen[key]||(chosen[key].lokasi&&!r.lokasi))chosen[key]=r;});
+  applicable.forEach(r=>{const key=norm(r.label);if(!chosen[key]||(r.lokasi&&norm(r.lokasi)===loc)||(!chosen[key].lokasi&&r.lokasi&&norm(r.lokasi)===loc))chosen[key]=r;});
   return Object.values(chosen).sort((a,b)=>a.label.localeCompare(b.label,'id'));
 };
 const resolveVendorRole=label=>{
   const matches=(CFG.jenis||[]).filter(r=>norm(r.label)===norm(label));
-  return matches.find(r=>!r.lokasi)||matches.find(r=>norm(r.lokasi)===norm(S.lokasi))||matches[0]||null;
+  return matches.find(r=>r.lokasi&&norm(r.lokasi)===norm(S.lokasi))||matches.find(r=>!r.lokasi)||matches[0]||null;
 };
 const refreshRoleIds=()=>S.mitra.forEach(m=>{
   if(m.tipe==='Vendor'&&m.jenis&&m.jenis!=='Others'){const role=resolveVendorRole(m.jenis);m.roleId=role?role.id:'';}
