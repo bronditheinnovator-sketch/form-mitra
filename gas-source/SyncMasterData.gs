@@ -193,12 +193,16 @@ function appendSubmissionMitraRows_(payload) {
       const tipe = String(m.tipe || '').trim();
       const jenis = masterNorm_(tipe) === 'vendor' ? applyOne_(mapJenis, String(m.jenis || '').trim()) : '';
       const parentId = String(m.mitraPageId || '').trim();
+      const submittedRoleId = String(m.roleId || '').trim();
       const key = masterSubmissionKey_(m.nama, tipe, jenis, payload.lokasi, m.telp, parentId);
       if (!m.nama || !tipe) return;
       const existingRows = matchesByKey[key] || [];
       if (existingRows.length) {
         // Tandai ulang agar relasi proyek terbaru ikut diproses, tanpa membuat baris master duplikat.
-        existingRows.filter(rn => rn > 0).forEach(rn => sh.getRange(rn, statusCol).setValue('PENDING'));
+        existingRows.filter(rn => rn > 0).forEach(rn => {
+          if (submittedRoleId) sh.getRange(rn, col[masterNorm_(MASTER_COL_ROLE_ID)] + 1).setValue(submittedRoleId);
+          sh.getRange(rn, statusCol).setValue('PENDING');
+        });
         return;
       }
       const rec = {};
@@ -208,7 +212,7 @@ function appendSubmissionMitraRows_(payload) {
       rec[col.lokasi] = String(payload.lokasi || '').trim();
       rec[col['no telp']] = String(m.telp || '').trim();
       rec[col[masterNorm_(MASTER_COL_PERSON_ID)]] = '';
-      rec[col[masterNorm_(MASTER_COL_ROLE_ID)]] = '';
+      rec[col[masterNorm_(MASTER_COL_ROLE_ID)]] = submittedRoleId;
       rec[col[masterNorm_(MASTER_COL_PARENT_ID)]] = parentId;
       rec[col[masterNorm_(MASTER_COL_SYNC)]] = 'PENDING';
       const row = new Array(head.length).fill('');
@@ -323,9 +327,11 @@ function syncMasterDataToNotion() {
 
     try {
       const key = masterRoleKey_(tipe, masterNorm_(tipe) === 'vendor' ? jenis : '', lokasi);
-      const sharedKey = masterRoleKey_(tipe, masterNorm_(tipe) === 'vendor' ? jenis : '', '');
-      let role = oldRoleId && roleData.byId[oldRoleId] && roleData.byId[oldRoleId].key === key
-        ? roleData.byId[oldRoleId] : (roleIndex[key] || roleIndex[sharedKey]);
+      let role = oldRoleId && roleData.byId[oldRoleId] &&
+        roleData.byId[oldRoleId].tipe === tipe &&
+        masterNorm_(roleData.byId[oldRoleId].jenis) === masterNorm_(masterNorm_(tipe) === 'vendor' ? jenis : '') &&
+        (!roleData.byId[oldRoleId].lokasi || masterNorm_(roleData.byId[oldRoleId].lokasi) === masterNorm_(lokasi))
+        ? roleData.byId[oldRoleId] : roleIndex[key];
       if (!role) {
         const title = masterRoleTitle_(tipe, jenis, lokasi, mapJenis);
         role = masterCreateRole_(title);
@@ -351,10 +357,43 @@ function syncMasterDataToNotion() {
           rowMeta.push({ row: sheetRow, personId: child.id, roleId: role.id, status: 'OK' });
           return;
         }
-        // Selama halaman terpilih masih legacy tanpa sub-item, role yang sudah ada tetap memakai halaman lama.
-        if (!selected.subItemIds.length && selected.roleIds.indexOf(role.id) >= 0) {
-          rowMeta.push({ row: sheetRow, personId: selected.id, roleId: role.id, status: 'OK' });
-          return;
+        // Convert legacy role-bearing parent into a shell, preserving its Page ID.
+        // Each existing role becomes a same-name child; the newly requested role becomes another child.
+        if (!selected.subItemIds.length && selected.roleIds.length) {
+          selected.roleIds.slice().forEach(existingRoleId => {
+            const childIdForLegacyRole = masterCreatePerson_({
+              name: selected.name, phone: selected.phone || phone,
+              roleIds: [existingRoleId], parentId: selectedParentId
+            });
+            const legacyChild = { id: childIdForLegacyRole, name: selected.name,
+              phone: selected.phone || phone, roleIds: [existingRoleId],
+              parentId: selectedParentId, subItemIds: [] };
+            existingPeople.byId[childIdForLegacyRole] = legacyChild;
+            (existingPeople[masterNorm_(selected.name)] = existingPeople[masterNorm_(selected.name)] || []).push(legacyChild);
+            selected.subItemIds.push(childIdForLegacyRole);
+            const personCol = col[masterNorm_(MASTER_COL_PERSON_ID)] + 1;
+            const roleCol = col[masterNorm_(MASTER_COL_ROLE_ID)] + 1;
+            const parentCol = parentIdIndex + 1;
+            const masterRows = sh.getRange(2, 1, sh.getLastRow() - 1, headers.length).getDisplayValues();
+            masterRows.forEach((existingRow, idx) => {
+              if (String(existingRow[personCol - 1] || '').trim() === selectedParentId &&
+                  String(existingRow[roleCol - 1] || '').trim() === existingRoleId) {
+                sh.getRange(idx + 2, personCol).setValue(childIdForLegacyRole);
+                sh.getRange(idx + 2, parentCol).setValue(selectedParentId);
+              }
+            });
+            Utilities.sleep(350);
+          });
+          notion_('patch', 'pages/' + selectedParentId, {
+            properties: { 'DB Role Mitra': { relation: [] } }
+          });
+          selected.roleIds = [];
+          const migratedChild = (existingPeople[masterNorm_(selected.name)] || [])
+            .find(p => p.parentId === selectedParentId && p.roleIds.indexOf(role.id) >= 0);
+          if (migratedChild) {
+            rowMeta.push({ row: sheetRow, personId: migratedChild.id, roleId: role.id, status: 'OK' });
+            return;
+          }
         }
         const childId = masterCreatePerson_({ name: name, phone: phone, roleIds: [role.id], parentId: selectedParentId });
         const childRec = { id: childId, name: name, phone: phone, roleIds: [role.id], parentId: selectedParentId, subItemIds: [] };
@@ -384,7 +423,10 @@ function syncMasterDataToNotion() {
       if (personId) {
         Object.keys(existingPeople).filter(nm => nm !== 'byId').some(nm => {
           const found = (existingPeople[nm] || []).find(p => p.id === personId);
-          if (found) { priorRoles = found.roleIds.slice(); return true; }
+          if (found) {
+            priorRoles = found.roleIds.slice();
+            return true;
+          }
           return false;
         });
       }
