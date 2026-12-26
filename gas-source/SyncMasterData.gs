@@ -327,12 +327,11 @@ function syncMasterDataToNotion() {
 
     try {
       const key = masterRoleKey_(tipe, masterNorm_(tipe) === 'vendor' ? jenis : '', lokasi);
-      const sharedKey = masterRoleKey_(tipe, masterNorm_(tipe) === 'vendor' ? jenis : '', '');
       let role = oldRoleId && roleData.byId[oldRoleId] &&
         roleData.byId[oldRoleId].tipe === tipe &&
         masterNorm_(roleData.byId[oldRoleId].jenis) === masterNorm_(masterNorm_(tipe) === 'vendor' ? jenis : '') &&
         (!roleData.byId[oldRoleId].lokasi || masterNorm_(roleData.byId[oldRoleId].lokasi) === masterNorm_(lokasi))
-        ? roleData.byId[oldRoleId] : (roleIndex[key] || roleIndex[sharedKey]);
+        ? roleData.byId[oldRoleId] : roleIndex[key];
       if (!role) {
         const title = masterRoleTitle_(tipe, jenis, lokasi, mapJenis);
         role = masterCreateRole_(title);
@@ -358,10 +357,37 @@ function syncMasterDataToNotion() {
           rowMeta.push({ row: sheetRow, personId: child.id, roleId: role.id, status: 'OK' });
           return;
         }
-        // Selama halaman terpilih masih legacy tanpa sub-item, role yang sudah ada tetap memakai halaman lama.
-        if (!selected.subItemIds.length && selected.roleIds.indexOf(role.id) >= 0) {
-          rowMeta.push({ row: sheetRow, personId: selected.id, roleId: role.id, status: 'OK' });
-          return;
+        // Convert legacy role-bearing parent into a shell, preserving its Page ID.
+        // Each existing role becomes a same-name child; the newly requested role becomes another child.
+        if (!selected.subItemIds.length && selected.roleIds.length) {
+          selected.roleIds.slice().forEach(existingRoleId => {
+            const childIdForLegacyRole = masterCreatePerson_({
+              name: selected.name, phone: selected.phone || phone,
+              roleIds: [existingRoleId], parentId: selectedParentId
+            });
+            const legacyChild = { id: childIdForLegacyRole, name: selected.name,
+              phone: selected.phone || phone, roleIds: [existingRoleId],
+              parentId: selectedParentId, subItemIds: [] };
+            existingPeople.byId[childIdForLegacyRole] = legacyChild;
+            (existingPeople[masterNorm_(selected.name)] = existingPeople[masterNorm_(selected.name)] || []).push(legacyChild);
+            selected.subItemIds.push(childIdForLegacyRole);
+            const personCol = col[masterNorm_(MASTER_COL_PERSON_ID)] + 1;
+            const roleCol = col[masterNorm_(MASTER_COL_ROLE_ID)] + 1;
+            const parentCol = parentIdIndex + 1;
+            const masterRows = sh.getRange(2, 1, sh.getLastRow() - 1, headers.length).getDisplayValues();
+            masterRows.forEach((existingRow, idx) => {
+              if (String(existingRow[personCol - 1] || '').trim() === selectedParentId &&
+                  String(existingRow[roleCol - 1] || '').trim() === existingRoleId) {
+                sh.getRange(idx + 2, personCol).setValue(childIdForLegacyRole);
+                sh.getRange(idx + 2, parentCol).setValue(selectedParentId);
+              }
+            });
+            Utilities.sleep(350);
+          });
+          notion_('patch', 'pages/' + selectedParentId, {
+            properties: { 'DB Role Mitra': { relation: [] } }
+          });
+          selected.roleIds = [];
         }
         const childId = masterCreatePerson_({ name: name, phone: phone, roleIds: [role.id], parentId: selectedParentId });
         const childRec = { id: childId, name: name, phone: phone, roleIds: [role.id], parentId: selectedParentId, subItemIds: [] };
@@ -393,15 +419,6 @@ function syncMasterDataToNotion() {
           const found = (existingPeople[nm] || []).find(p => p.id === personId);
           if (found) {
             priorRoles = found.roleIds.slice();
-            // Role global menggantikan role spesifik lokasi dengan jenis yang sama pada personil ini.
-            if (!role.lokasi) {
-              priorRoles = priorRoles.filter(id => {
-                const previousRole = roleData.byId[id];
-                return !(previousRole && previousRole.lokasi &&
-                  previousRole.tipe === role.tipe &&
-                  masterNorm_(previousRole.jenis) === masterNorm_(role.jenis));
-              });
-            }
             return true;
           }
           return false;
