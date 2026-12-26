@@ -100,7 +100,7 @@ function masterGetRoleIndex_() {
 }
 function masterExistingPersonIndex_() {
   const pages = queryAll_(MASTER_DB_MITRA_ID);
-  const byName = {};
+  const byName = {}, byId = {};
   pages.forEach(p => {
     const name = masterTitle_(p, 'Nama');
     if (!name) return;
