@@ -178,6 +178,8 @@ function getMitraRef_() {
         if (!role) return;
         out.push({ id: page.id, nama: name, tipe: role.tipe, jenis: role.jenis, lokasi: role.lokasi, telp: telp, mode: 'legacy' });
       });
+      // Alias parent-selection: halaman legacy tetap dapat dipilih untuk role baru.
+      out.push({ id: page.id, nama: name, tipe: '', jenis: '', lokasi: '', telp: telp, mode: 'parent' });
     });
   } catch (notionError) {
     // Kompatibilitas fallback: jika API Notion sementara gagal, gunakan daftar Sheet legacy.
