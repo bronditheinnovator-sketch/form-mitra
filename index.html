@@ -99,7 +99,7 @@ let pendingMitraScrollId=null;
 let lastView='',savedListY=null;
 let preserveMitraScroll=false;
 // Baris template dikunci (jenis/tipe tidak bisa diubah) kecuali template punya locked:false.
-const newMitra=(t,isTemplate=false)=>({id:++uid,template:!!isTemplate,manual:false,lockTipe:!!(t&&t.tipe&&t.locked!==false),lockJenis:!!(t&&t.jenis&&t.locked!==false),tipe:(t&&t.tipe)||'',jenis:(t&&t.jenis)||'',roleId:'',custom:'',nama:'',telp:'',skor:{},catatan:'',rated:false,sent:false});
+const newMitra=(t,isTemplate=false)=>({id:++uid,template:!!isTemplate,manual:false,mitraPageId:'',lockTipe:!!(t&&t.tipe&&t.locked!==false),lockJenis:!!(t&&t.jenis&&t.locked!==false),tipe:(t&&t.tipe)||'',jenis:(t&&t.jenis)||'',roleId:'',custom:'',nama:'',telp:'',skor:{},catatan:'',rated:false,sent:false});
 // Empat baris awal adalah template: boleh dikosongkan, tetapi tidak boleh dihapus.
 const initMitra=()=>(CFG.template&&CFG.template.length?CFG.template:[{}]).map((t,i)=>newMitra(t,i<4));
 const isFilled=m=>!!(m.nama.trim()||m.telp.trim());
@@ -236,10 +236,12 @@ const norm=s=>String(s||'').trim().toLowerCase();
 function refFor(m){
   if(!m.tipe||(m.tipe==='Vendor'&&(!m.jenis||m.jenis==='Others')))return [];
   const taken=S.mitra.filter(x=>x!==m).map(x=>norm(x.nama));
-  return (CFG.mitraRef||[]).filter(r=>norm(r.tipe)===norm(m.tipe)
-    &&(m.tipe==='Mandor'||norm(r.jenis)===norm(m.jenis))
-    &&(!r.lokasi||norm(r.lokasi).includes(norm(S.lokasi)))
-    &&!taken.includes(norm(r.nama)));
+  return (CFG.mitraRef||[]).filter(r=>{
+    const parentOption=r.mode==='parent';
+    const roleMatch=norm(r.tipe)===norm(m.tipe)&&(m.tipe==='Mandor'||norm(r.jenis)===norm(m.jenis));
+    return (parentOption||roleMatch)&&(!r.lokasi||norm(r.lokasi).includes(norm(S.lokasi)))
+      &&(!taken.includes(norm(r.nama))||r.id===m.mitraPageId);
+  });
 }
 function namaField(m){
   const st='margin-top:8px',list=refFor(m);
@@ -247,22 +249,23 @@ function namaField(m){
   const why=!list.length&&!(m.tipe==='Vendor'&&m.jenis==='Others')
     ?(CFG.mitraErr?'Tab Mitra tidak terbaca: '+CFG.mitraErr:'Tidak ada nama '+m.tipe+(m.tipe==='Vendor'?' '+m.jenis:'')+' untuk lokasi '+S.lokasi+' di tab Mitra (atau semua sudah dipakai). Ketik manual.'):null;
   if(!list.length||m.manual)return manualEntry('Nama mitra manual',m.tipe==='Mandor'?'Tulis nama mandor':'Tulis nama mitra',m.nama,why||'Nama ini tidak dipilih dari daftar mitra.',e=>{m.nama=e.target.value},list.length?()=>{m.manual=false;m.nama='';m.telp='';render()}:null,'‹ Cari dari daftar');
-  const items=list.map(r=>({label:r.nama,value:r.nama}));
+  const items=list.map(r=>({label:r.nama+(r.mode==='parent'?' · Mitra utama':''),value:r}));
   items.push({label:'Lainnya (ketik manual)',value:'__manual',manual:true});
   return searchPicker(items,m.nama,m.tipe==='Mandor'?'Cari nama mandor...':'Cari nama mitra...',v=>{
-    if(v==='__manual'){m.manual=true;m.nama='';m.telp='';render();return;}
-    const r=list.find(x=>x.nama===v);m.nama=r?r.nama:'';m.telp=(r&&r.telp)?r.telp:'';render();
+    if(v==='__manual'){m.manual=true;m.mitraPageId='';m.nama='';m.telp='';render();return;}
+    const r=v&&typeof v==='object'?v:null;
+    m.manual=false;m.mitraPageId=r?r.id:'';m.nama=r?r.nama:'';m.telp=(r&&r.telp)?r.telp:'';render();
   });
 }
 // Nomor dari tab Mitra untuk nama yang dipilih dari daftar (kosong kalau mitra custom / nomor belum ada).
 function telpRef(m){
   if(m.manual||!m.nama)return '';
-  const r=refFor(m).find(x=>x.nama===m.nama);
+  const r=refFor(m).find(x=>x.id===m.mitraPageId);
   return r&&r.telp?r.telp:'';
 }
 // Mitra dipilih dari daftar (bukan custom): nomor dikunci dan tidak wajib; hanya terisi kalau ada di tab Mitra.
 function fromList(m){
-  return !m.manual&&!!m.nama&&refFor(m).some(x=>x.nama===m.nama);
+  return !m.manual&&!!m.nama&&!!m.mitraPageId&&refFor(m).some(x=>x.id===m.mitraPageId);
 }
 function phoneBlock(m){
   const list=fromList(m),auto=telpRef(m);
@@ -275,7 +278,7 @@ function phoneBlock(m){
 function step2(){
   const rows=S.mitra.map((m,i)=>h('div',{class:'card','data-mitra-id':m.id},
     h('div',{class:'row'},
-      h('select',{'aria-label':'Jenis mitra',disabled:m.lockTipe?'':null,onchange:e=>{Object.assign(m,{tipe:e.target.value,jenis:'',custom:'',nama:'',telp:'',manual:false});render()}},
+      h('select',{'aria-label':'Jenis mitra',disabled:m.lockTipe?'':null,onchange:e=>{Object.assign(m,{tipe:e.target.value,jenis:'',custom:'',nama:'',telp:'',mitraPageId:'',manual:false});render()}},
         h('option',{value:''},'Pilih jenis mitra'),
         ['Vendor','Mandor'].map(t=>h('option',{value:t,selected:m.tipe===t?'':null},t))),
       S.mitra.length>1&&!m.template?h('button',{class:'x',type:'button','aria-label':'Hapus mitra',onclick:()=>{
@@ -289,7 +292,7 @@ function step2(){
       vendorRoleOptions().map(role=>({label:role.label,value:role})).concat([{label:'Other (ketik manual)',value:'Others',manual:true}]),
       m.jenis==='Others'?'Other (ketik manual)':m.jenis,'Cari jenis vendor...',v=>{
         const role=typeof v==='object'?v:null;
-        Object.assign(m,{jenis:role?role.label:v,roleId:role?role.id:'',nama:'',telp:'',manual:false,custom:''});render();
+        Object.assign(m,{jenis:role?role.label:v,roleId:role?role.id:'',nama:'',telp:'',mitraPageId:'',manual:false,custom:''});render();
       }
     ):m.tipe==='Vendor'&&m.lockJenis?h('input',{value:m.jenis,disabled:'',style:'margin-top:8px','aria-label':'Jenis vendor'}):null,
     m.tipe==='Vendor'&&m.jenis==='Others'?manualEntry('Jenis vendor manual','Tulis jenis vendor',m.custom,'Masukkan jenis vendor yang belum tersedia di daftar.',e=>{m.custom=e.target.value},()=>{Object.assign(m,{jenis:'',roleId:'',custom:'',nama:'',telp:'',manual:false});render()},'‹ Pilih dari daftar'):null,
@@ -356,7 +359,7 @@ function submit(){
   S.busy=true;S.err='';render();
   const pending=active().filter(m=>!m.sent);
   const payload={penilai:S.penilai.trim(),proyek:S.proyek.trim(),lokasi:S.lokasi.trim(),
-    mitra:pending.map(m=>({nama:m.nama.trim(),tipe:m.tipe,jenis:m.tipe==='Vendor'?jenisOf(m):'',telp:m.telp.trim(),sheetDone:!!m.sheetDone,skor:m.skor,catatan:m.catatan}))};
+    mitra:pending.map(m=>({nama:m.nama.trim(),tipe:m.tipe,jenis:m.tipe==='Vendor'?jenisOf(m):'',telp:m.telp.trim(),mitraPageId:m.mitraPageId||'',sheetDone:!!m.sheetDone,skor:m.skor,catatan:m.catatan}))};
   google.script.run.withSuccessHandler(r=>{
     pending.forEach(m=>{m.sheetDone=true});
     const failNames=r.failed.map(f=>f.nama);
