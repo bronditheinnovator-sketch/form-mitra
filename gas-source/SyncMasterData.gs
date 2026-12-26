@@ -154,7 +154,7 @@ function masterUpdatePerson_(group) {
 }
 
 
-/** Key yang sama dipakai untuk mencocokkan baris master dengan submission tanpa kolom tambahan. */
+/** Key pencocokan master + submission, termasuk Parent Page ID agar halaman bernama sama tidak tertukar. */
 function masterSubmissionKey_(name, tipe, jenis, lokasi, phone, parentId) {
   return [
     masterNorm_(name), masterNorm_(tipe),
