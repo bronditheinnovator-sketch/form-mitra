@@ -235,7 +235,10 @@ function step1(){
 const norm=s=>String(s||'').trim().toLowerCase();
 function refFor(m){
   if(!m.tipe||(m.tipe==='Vendor'&&(!m.jenis||m.jenis==='Others')))return [];
-  const taken=S.mitra.filter(x=>x!==m).map(x=>norm(x.nama));
+  // Nama yang sama boleh dipilih lagi untuk role berbeda pada Parent yang sama.
+  // Cegah duplikasi hanya di dalam jenis/role yang sama.
+  const taken=S.mitra.filter(x=>x!==m&&norm(x.tipe)===norm(m.tipe)
+    &&(m.tipe==='Mandor'||norm(x.jenis)===norm(m.jenis))).map(x=>norm(x.nama));
   const refs=CFG.mitraRef||[];
   const roleMatches=refs.filter(r=>r.mode==='legacy'&&norm(r.tipe)===norm(m.tipe)
     &&(m.tipe==='Mandor'||norm(r.jenis)===norm(m.jenis))
