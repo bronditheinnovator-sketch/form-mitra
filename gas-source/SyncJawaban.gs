@@ -60,7 +60,9 @@ function submissionMasterIndex_() {
     const tipe = String(row[col.tipe] || '').trim();
     const jenisRaw = String(row[col['jenis vendor']] || '').trim();
     const jenis = masterNorm_(tipe) === 'vendor' ? applyOne_(mapJenis, jenisRaw) : '';
-    const key = masterSubmissionKey_(row[col.nama], tipe, jenis, row[col.lokasi], row[col['no telp']]);
+    const parentIdIndex = col[masterNorm_(MASTER_COL_PARENT_ID)];
+    const parentId = parentIdIndex === undefined ? '' : String(row[parentIdIndex] || '').trim();
+    const key = masterSubmissionKey_(row[col.nama], tipe, jenis, row[col.lokasi], row[col['no telp']], parentId);
     if (!String(row[col.nama] || '').trim() || !tipe) return;
 
     const record = {
@@ -132,7 +134,7 @@ function syncJawaban_() {
     };
     const tipe = get(P.tipe.name);
     const jenis = masterNorm_(tipe) === 'vendor' ? applyOne_(mapJenis, get(P.jenis.name)) : '';
-    const key = masterSubmissionKey_(get(P.nama.name), tipe, jenis, get(P.lokasi.name), get(P.telp.name));
+    const key = masterSubmissionKey_(get(P.nama.name), tipe, jenis, get(P.lokasi.name), get(P.telp.name), get(MASTER_COL_PARENT_ID));
     const master = masterIndex[key];
 
     if (!master || master.status !== 'OK' || !master.personId || !master.roleId) {

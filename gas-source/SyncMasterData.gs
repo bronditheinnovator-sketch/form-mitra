@@ -13,6 +13,7 @@ const MASTER_DB_MITRA_ID = '1f5fcff5-17f1-80d5-bf57-d054134635ef';
 const MASTER_DB_ROLE_ID  = '406fcff5-17f1-806b-ac3e-ea75d6165f19';
 const MASTER_DB_PROJECT_ID = '1e2fcff5-17f1-800e-bdf2-d05ffba96ca1';
 const MASTER_COL_PERSON_ID = 'ID Halaman Notion Mitra';
+const MASTER_COL_PARENT_ID = 'ID Halaman Notion Parent Mitra';
 const MASTER_COL_ROLE_ID = 'ID Halaman Notion Role';
 const MASTER_COL_SYNC = 'Status Sync Master';
 
@@ -99,7 +100,7 @@ function masterGetRoleIndex_() {
 }
 function masterExistingPersonIndex_() {
   const pages = queryAll_(MASTER_DB_MITRA_ID);
-  const byName = {};
+  const byName = {}, byId = {};
   pages.forEach(p => {
     const name = masterTitle_(p, 'Nama');
     if (!name) return;
@@ -107,10 +108,17 @@ function masterExistingPersonIndex_() {
     const phone = phoneProp && phoneProp.type === 'phone_number' ? phoneProp.phone_number || '' : '';
     const rel = prop_(p, 'DB Role Mitra');
     const roleIds = rel && rel.type === 'relation' ? rel.relation.map(x => x.id) : [];
-    const rec = { id: p.id, name: name, phone: phone, roleIds: roleIds };
+    const parentProp = prop_(p, 'Parent item');
+    const parentRel = parentProp && parentProp.type === 'relation' ? parentProp.relation : [];
+    const childProp = prop_(p, 'Sub-item');
+    const childRel = childProp && childProp.type === 'relation' ? childProp.relation : [];
+    const rec = { id: p.id, name: name, phone: phone, roleIds: roleIds,
+      parentId: parentRel.length ? parentRel[0].id : '', subItemIds: childRel.map(x => x.id) };
     const k = masterNorm_(name);
     (byName[k] = byName[k] || []).push(rec);
+    byId[p.id] = rec;
   });
+  byName.byId = byId;
   return byName;
 }
 function masterMatchPerson_(byName, name, phone, roleId) {
@@ -127,6 +135,7 @@ function masterCreatePerson_(group) {
     Nama: { title: [{ text: { content: group.name.slice(0, 2000) } }] },
     'DB Role Mitra': { relation: group.roleIds.map(id => ({ id: id })) }
   };
+  if (group.parentId) props['Parent item'] = { relation: [{ id: group.parentId }] };
   if (group.phone) props.Phone = { phone_number: group.phone };
   const page = notion_('post', 'pages', {
     parent: { database_id: MASTER_DB_MITRA_ID },
@@ -145,12 +154,12 @@ function masterUpdatePerson_(group) {
 }
 
 
-/** Key yang sama dipakai untuk mencocokkan baris master dengan submission tanpa kolom tambahan. */
-function masterSubmissionKey_(name, tipe, jenis, lokasi, phone) {
+/** Key pencocokan master + submission, termasuk Parent Page ID agar halaman bernama sama tidak tertukar. */
+function masterSubmissionKey_(name, tipe, jenis, lokasi, phone, parentId) {
   return [
     masterNorm_(name), masterNorm_(tipe),
     masterNorm_(tipe) === 'vendor' ? masterNorm_(jenis) : '',
-    masterNorm_(lokasi), masterDigits_(phone)
+    masterNorm_(lokasi), masterDigits_(phone), String(parentId || '').trim()
   ].join('|');
 }
 
@@ -160,8 +169,13 @@ function appendSubmissionMitraRows_(payload) {
   const lock = LockService.getScriptLock();
   lock.waitLock(20000);
   try {
-    const lastCol = sh.getLastColumn();
+    let lastCol = sh.getLastColumn();
     const head = sh.getRange(1, 1, 1, lastCol).getDisplayValues()[0].map(x => String(x).trim());
+    if (!head.some(x => masterNorm_(x) === masterNorm_(MASTER_COL_PARENT_ID))) {
+      lastCol++;
+      sh.getRange(1, lastCol).setValue(MASTER_COL_PARENT_ID).setFontWeight('bold');
+      head.push(MASTER_COL_PARENT_ID);
+    }
     const col = {};
     head.forEach((h, i) => { col[masterNorm_(h)] = i; });
     ['nama', 'tipe', 'jenis vendor', 'lokasi', 'no telp', masterNorm_(MASTER_COL_PERSON_ID), masterNorm_(MASTER_COL_ROLE_ID), masterNorm_(MASTER_COL_SYNC)].forEach(k => {
@@ -171,14 +185,15 @@ function appendSubmissionMitraRows_(payload) {
     const rows = sh.getLastRow() > 1 ? sh.getRange(2, 1, sh.getLastRow() - 1, head.length).getDisplayValues() : [];
     const matchesByKey = {};
     rows.forEach((row, i) => {
-      const key = masterSubmissionKey_(row[col.nama], row[col.tipe], row[col['jenis vendor']], row[col.lokasi], row[col['no telp']]);
+      const key = masterSubmissionKey_(row[col.nama], row[col.tipe], row[col['jenis vendor']], row[col.lokasi], row[col['no telp']], row[col[masterNorm_(MASTER_COL_PARENT_ID)]]);
       (matchesByKey[key] = matchesByKey[key] || []).push(i + 2);
     });
     const add = [], statusCol = col[masterNorm_(MASTER_COL_SYNC)] + 1;
     (payload.mitra || []).forEach(m => {
       const tipe = String(m.tipe || '').trim();
       const jenis = masterNorm_(tipe) === 'vendor' ? applyOne_(mapJenis, String(m.jenis || '').trim()) : '';
-      const key = masterSubmissionKey_(m.nama, tipe, jenis, payload.lokasi, m.telp);
+      const parentId = String(m.mitraPageId || '').trim();
+      const key = masterSubmissionKey_(m.nama, tipe, jenis, payload.lokasi, m.telp, parentId);
       if (!m.nama || !tipe) return;
       const existingRows = matchesByKey[key] || [];
       if (existingRows.length) {
@@ -194,6 +209,7 @@ function appendSubmissionMitraRows_(payload) {
       rec[col['no telp']] = String(m.telp || '').trim();
       rec[col[masterNorm_(MASTER_COL_PERSON_ID)]] = '';
       rec[col[masterNorm_(MASTER_COL_ROLE_ID)]] = '';
+      rec[col[masterNorm_(MASTER_COL_PARENT_ID)]] = parentId;
       rec[col[masterNorm_(MASTER_COL_SYNC)]] = 'PENDING';
       const row = new Array(head.length).fill('');
       Object.keys(rec).forEach(i => { row[Number(i)] = rec[i]; });
@@ -224,8 +240,9 @@ function getSubmissionMasterFailures_(payload) {
   const mapJenis = masterMapForMitra_()['jenis vendor'];
   (payload.mitra || []).forEach(m => {
     const jenis = masterNorm_(m.tipe) === 'vendor' ? applyOne_(mapJenis, m.jenis) : '';
-    const key = masterSubmissionKey_(m.nama, m.tipe, jenis, payload.lokasi, m.telp);
-    const matches = rows.filter(row => masterSubmissionKey_(row[col.nama], row[col.tipe], row[col['jenis vendor']], row[col.lokasi], row[col['no telp']]) === key);
+    const key = masterSubmissionKey_(m.nama, m.tipe, jenis, payload.lokasi, m.telp, m.mitraPageId);
+    const parentIdCol = col[masterNorm_(MASTER_COL_PARENT_ID)];
+    const matches = rows.filter(row => masterSubmissionKey_(row[col.nama], row[col.tipe], row[col['jenis vendor']], row[col.lokasi], row[col['no telp']], parentIdCol === undefined ? '' : row[parentIdCol]) === key);
     const status = matches.length ? String(matches[matches.length - 1][col[masterNorm_(MASTER_COL_SYNC)]] || '') : 'ERROR: Baris master tidak ditemukan';
     if (status !== 'OK') failed.push({ nama: String(m.nama || ''), error: status || 'Master belum tersinkron' });
   });
@@ -243,7 +260,7 @@ function syncMasterDataToNotion() {
 
   let lastCol = sh.getLastColumn();
   let headers = sh.getRange(1, 1, 1, lastCol).getDisplayValues()[0].map(x => String(x).trim());
-  [MASTER_COL_PERSON_ID, MASTER_COL_ROLE_ID, MASTER_COL_SYNC].forEach(c => {
+  [MASTER_COL_PERSON_ID, MASTER_COL_PARENT_ID, MASTER_COL_ROLE_ID, MASTER_COL_SYNC].forEach(c => {
   const existing = headers.findIndex(
     h => String(h).trim().toLowerCase() === c.toLowerCase()
   );
@@ -260,7 +277,7 @@ function syncMasterDataToNotion() {
   required.forEach(k => { if (col[k] === undefined) throw new Error('Kolom wajib tidak ditemukan di tab Mitra: ' + k); });
 
   const values = sh.getRange(2, 1, lastRow - 1, headers.length).getDisplayValues();
-  const syncStatusIndex = col[masterNorm_(MASTER_COL_SYNC)], personIdIndex = col[masterNorm_(MASTER_COL_PERSON_ID)], roleIdIndex = col[masterNorm_(MASTER_COL_ROLE_ID)];
+  const syncStatusIndex = col[masterNorm_(MASTER_COL_SYNC)], personIdIndex = col[masterNorm_(MASTER_COL_PERSON_ID)], roleIdIndex = col[masterNorm_(MASTER_COL_ROLE_ID)], parentIdIndex = col[masterNorm_(MASTER_COL_PARENT_ID)];
   const pendingExists = values.some(row => String(row[syncStatusIndex] || '').trim() !== 'OK' || !String(row[personIdIndex] || '').trim() || !String(row[roleIdIndex] || '').trim());
   if (!pendingExists) return 'Tidak ada master Mitra yang menunggu sinkronisasi.';
   const roleData = masterGetRoleIndex_();
@@ -288,6 +305,7 @@ function syncMasterDataToNotion() {
     const phone = String(row[col['no telp']] || '').trim();
     const oldPersonId = String(row[col[masterNorm_(MASTER_COL_PERSON_ID)]] || '').trim();
     const oldRoleId = String(row[col[masterNorm_(MASTER_COL_ROLE_ID)]] || '').trim();
+    const selectedParentId = String(row[parentIdIndex] || '').trim();
     const sheetRow = i + 2;
     const currentStatus = String(row[col[masterNorm_(MASTER_COL_SYNC)]] || '').trim();
     if (currentStatus === 'OK' && oldPersonId && oldRoleId) return;
@@ -320,6 +338,36 @@ function syncMasterDataToNotion() {
         Utilities.sleep(350);
       }
 
+      if (selectedParentId) {
+        const selected = existingPeople.byId && existingPeople.byId[selectedParentId];
+        if (!selected) {
+          rowMeta.push({ row: sheetRow, personId: '', roleId: role.id, status: 'ERROR: Parent Mitra tidak ditemukan di Notion' });
+          errors.push('Baris ' + sheetRow + ': Parent Mitra tidak ditemukan (' + name + ').');
+          return;
+        }
+        const children = Object.keys(existingPeople.byId || {}).map(id => existingPeople.byId[id]);
+        const child = children.find(p => p.parentId === selectedParentId && p.roleIds.indexOf(role.id) >= 0);
+        if (child) {
+          rowMeta.push({ row: sheetRow, personId: child.id, roleId: role.id, status: 'OK' });
+          return;
+        }
+        // Selama halaman terpilih masih legacy tanpa sub-item, role yang sudah ada tetap memakai halaman lama.
+        if (!selected.subItemIds.length && selected.roleIds.indexOf(role.id) >= 0) {
+          rowMeta.push({ row: sheetRow, personId: selected.id, roleId: role.id, status: 'OK' });
+          return;
+        }
+        const childId = masterCreatePerson_({ name: name, phone: phone, roleIds: [role.id], parentId: selectedParentId });
+        const childRec = { id: childId, name: name, phone: phone, roleIds: [role.id], parentId: selectedParentId, subItemIds: [] };
+        existingPeople.byId[childId] = childRec;
+        const nameKey = masterNorm_(name);
+        (existingPeople[nameKey] = existingPeople[nameKey] || []).push(childRec);
+        selected.subItemIds.push(childId);
+        rowMeta.push({ row: sheetRow, personId: childId, roleId: role.id, status: 'OK' });
+        peopleCreated++;
+        Utilities.sleep(350);
+        return;
+      }
+
       let personId = oldPersonId;
       if (!personId) {
         const matches = masterMatchPerson_(existingPeople, name, phone, role.id);
@@ -334,7 +382,7 @@ function syncMasterDataToNotion() {
       const groupKey = personId ? 'id:' + personId : (phone ? 'new:' + masterNorm_(name) + '|' + masterDigits_(phone) : 'new:row:' + sheetRow);
       let priorRoles = [];
       if (personId) {
-        Object.keys(existingPeople).some(nm => {
+        Object.keys(existingPeople).filter(nm => nm !== 'byId').some(nm => {
           const found = (existingPeople[nm] || []).find(p => p.id === personId);
           if (found) { priorRoles = found.roleIds.slice(); return true; }
           return false;
@@ -365,7 +413,9 @@ function syncMasterDataToNotion() {
       });
       if (!existingPeople[masterNorm_(g.name)]) existingPeople[masterNorm_(g.name)] = [];
       if (!existingPeople[masterNorm_(g.name)].some(p => p.id === id)) {
-        existingPeople[masterNorm_(g.name)].push({ id: id, name: g.name, phone: g.phone, roleIds: g.roleIds.slice() });
+        const rec = { id: id, name: g.name, phone: g.phone, roleIds: g.roleIds.slice(), parentId: '', subItemIds: [] };
+        existingPeople[masterNorm_(g.name)].push(rec);
+        if (existingPeople.byId) existingPeople.byId[id] = rec;
       }
       Utilities.sleep(350);
     } catch (e) {
