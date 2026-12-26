@@ -236,12 +236,16 @@ const norm=s=>String(s||'').trim().toLowerCase();
 function refFor(m){
   if(!m.tipe||(m.tipe==='Vendor'&&(!m.jenis||m.jenis==='Others')))return [];
   const taken=S.mitra.filter(x=>x!==m).map(x=>norm(x.nama));
-  return (CFG.mitraRef||[]).filter(r=>{
-    const parentOption=r.mode==='parent';
-    const roleMatch=norm(r.tipe)===norm(m.tipe)&&(m.tipe==='Mandor'||norm(r.jenis)===norm(m.jenis));
-    return (parentOption||roleMatch)&&(!r.lokasi||norm(r.lokasi).includes(norm(S.lokasi)))
-      &&(!taken.includes(norm(r.nama))||r.id===m.mitraPageId);
-  });
+  const refs=CFG.mitraRef||[];
+  const roleMatches=refs.filter(r=>r.mode==='legacy'&&norm(r.tipe)===norm(m.tipe)
+    &&(m.tipe==='Mandor'||norm(r.jenis)===norm(m.jenis))
+    &&(!r.lokasi||norm(r.lokasi).includes(norm(S.lokasi))));
+  const matchedIds=roleMatches.map(r=>r.id);
+  const parentOptions=refs.filter(r=>r.mode==='parent'&&!matchedIds.includes(r.id));
+  return roleMatches.concat(parentOptions).filter(r=>
+    (!r.lokasi||norm(r.lokasi).includes(norm(S.lokasi)))
+    &&(!taken.includes(norm(r.nama))||r.id===m.mitraPageId));
+
 }
 function namaField(m){
   const st='margin-top:8px',list=refFor(m);
