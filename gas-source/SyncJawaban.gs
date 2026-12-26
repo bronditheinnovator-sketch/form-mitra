@@ -48,7 +48,7 @@ function submissionMasterIndex_() {
 
   [
     'nama', 'tipe', 'jenis vendor', 'lokasi', 'no telp',
-    masterNorm_(MASTER_COL_PERSON_ID), masterNorm_(MASTER_COL_PARENT_ID), masterNorm_(MASTER_COL_ROLE_ID), masterNorm_(MASTER_COL_SYNC)
+    masterNorm_(MASTER_COL_PERSON_ID), masterNorm_(MASTER_COL_ROLE_ID), masterNorm_(MASTER_COL_SYNC)
   ].forEach(key => {
     if (col[key] === undefined) throw new Error('Kolom master Mitra tidak ditemukan: ' + key);
   });
@@ -60,7 +60,8 @@ function submissionMasterIndex_() {
     const tipe = String(row[col.tipe] || '').trim();
     const jenisRaw = String(row[col['jenis vendor']] || '').trim();
     const jenis = masterNorm_(tipe) === 'vendor' ? applyOne_(mapJenis, jenisRaw) : '';
-    const parentId = String(row[col[masterNorm_(MASTER_COL_PARENT_ID)]] || '').trim();
+    const parentIdIndex = col[masterNorm_(MASTER_COL_PARENT_ID)];
+    const parentId = parentIdIndex === undefined ? '' : String(row[parentIdIndex] || '').trim();
     const key = masterSubmissionKey_(row[col.nama], tipe, jenis, row[col.lokasi], row[col['no telp']], parentId);
     if (!String(row[col.nama] || '').trim() || !tipe) return;
 
