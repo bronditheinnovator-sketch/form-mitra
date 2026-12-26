@@ -324,7 +324,7 @@ function kolomList_() {
   const seen = {};
   cols.forEach(x => { seen[x] = 1; });
   ['Mandor', 'Vendor'].forEach(t => s.form[t].forEach(q => { if (!seen[q.id]) { seen[q.id] = 1; cols.push(q.id); } }));
-  [P.catatan.name, COL_STATUS, COL_PAGE].forEach(x => { if (!seen[x]) { seen[x] = 1; cols.push(x); } });
+  [P.catatan.name, MASTER_COL_PARENT_ID, COL_STATUS, COL_PAGE].forEach(x => { if (!seen[x]) { seen[x] = 1; cols.push(x); } });
   return cols;
 }
 
@@ -358,6 +358,7 @@ function appendJawaban_(payload, mitra, schema) {
       rec[P.tipe.name] = m.tipe;
       rec[P.jenis.name] = m.tipe === 'Mandor'? 'Mandor Sipil': (m.jenis || '');
       rec[P.telp.name] = m.telp;
+      rec[MASTER_COL_PARENT_ID] = m.mitraPageId || '';
       rec[P.catatan.name] = m.catatan || '';
       rec[COL_STATUS] = 'PENDING';
       rec[COL_PAGE] = '';
