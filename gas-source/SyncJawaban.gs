@@ -20,14 +20,14 @@ function syncJawaban() {
 function notionScaleLabel_(q, value) {
   const score = String(value == null ? '' : value).trim().toUpperCase();
   const hint = String(q.hint || '');
-  const re = /(?:^|;\\s*)([1-5X])\\s*=\\s*([\\s\\S]*?)(?=;\\s*[1-5X]\\s*=|$)/gi;
+  const re = /(?:^|;\s*)([1-5X])\s*=\s*([\s\S]*?)(?=;\s*[1-5X]\s*=|$)/gi;
   let match;
   while ((match = re.exec(hint)) !== null) {
     if (String(match[1]).toUpperCase() !== score) continue;
     const description = String(match[2] || '')
       .trim()
-      .replace(/\\s*;\\s*/g, ' · ')
-      .replace(/\\s+/g, ' ');
+      .replace(/\s*;\s*/g, ' · ')
+      .replace(/\s+/g, ' ');
     return '(' + score + ')' + (description ? ' ' + description : '');
   }
   return '(' + score + ')';
