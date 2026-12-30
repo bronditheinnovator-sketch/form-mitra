@@ -33,7 +33,7 @@ function rowToProps_(row, head, schema) {
 
   (schema.form[get(P.tipe.name)] || []).forEach(q => {
     const value = get(q.id);
-    if (value !== '') props[q.id] = notionValue_('rich_text', value);
+    if (value !== '') props[q.id] = notionValue_(q.notionType || 'rich_text', value);
   });
   return props;
 }
@@ -224,7 +224,7 @@ function cekKolomNotion() {
   Object.keys(db.properties).forEach(key => { have[key] = db.properties[key].type; });
   const schema = getSchema_(), P = schema.props, want = {};
   Object.keys(P).forEach(key => { want[P[key].name] = P[key].type; });
-  ['Mandor', 'Vendor'].forEach(type => schema.form[type].forEach(q => { want[q.id] = 'rich_text'; }));
+  ['Mandor', 'Vendor'].forEach(type => schema.form[type].forEach(q => { want[q.id] = q.notionType || 'rich_text'; }));
   want[UJI_REL_PERSONIL] = 'relation';
   want[UJI_REL_ROLE] = 'relation';
   want[UJI_REL_PROJECT] = 'relation';
