@@ -12,27 +12,6 @@ function syncJawaban() {
   try { return syncJawaban_(); } finally { lock.releaseLock(); }
 }
 
-/**
- * Convert numeric scale answers to the exact option label configured in Notion.
- * Descriptions come from the role-specific Hint Skala field; missing middle
- * descriptions intentionally remain as "(2)", "(3)", or "(4)".
- */
-function notionScaleLabel_(q, value) {
-  const score = String(value == null ? '' : value).trim().toUpperCase();
-  const hint = String(q.hint || '');
-  const re = /(?:^|;\s*)([1-5X])\s*=\s*([\s\S]*?)(?=;\s*[1-5X]\s*=|$)/gi;
-  let match;
-  while ((match = re.exec(hint)) !== null) {
-    if (String(match[1]).toUpperCase() !== score) continue;
-    const description = String(match[2] || '')
-      .trim()
-      .replace(/\s*[,;]\s*/g, ' · ')
-      .replace(/\s+/g, ' ');
-    return '(' + score + ')' + (description ? ' ' + description : '');
-  }
-  return '(' + score + ')';
-}
-
 function rowToProps_(row, head, schema) {
   const P = schema.props, props = {};
   const get = name => {
@@ -56,8 +35,9 @@ function rowToProps_(row, head, schema) {
     const value = get(q.id);
     if (value === '') return;
     const notionType = q.notionType || 'rich_text';
-    const normalized = q.type === 'scale' && notionType === 'select'
-      ? notionScaleLabel_(q, value)
+    const normalized = q.type === 'scale' && notionType === 'select' &&
+      String(value).trim().toUpperCase() === 'X'
+      ? 'Tidak Tahu / Ingat'
       : value;
     props[q.id] = notionValue_(notionType, normalized);
   });
