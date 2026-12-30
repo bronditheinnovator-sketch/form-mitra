@@ -305,7 +305,7 @@ function getSchema_() {
       type: type,
       hint: r['hint skala'] || '',
       options: type === 'choice' ? splitOpts_(r['opsi']) : [],
-      notionType: 'rich_text'
+      notionType: String(r['tipe notion'] || 'rich_text').trim().toLowerCase()
     };
     if (type === 'choice' && !q.options.length) throw new Error('Pertanyaan "' + q.label + '" bertipe pilihan tapi kolom Opsi kosong.');
     targets_(r['tipe mitra']).forEach(t => form[t].push(q));
