@@ -26,7 +26,7 @@ function notionScaleLabel_(q, value) {
     if (String(match[1]).toUpperCase() !== score) continue;
     const description = String(match[2] || '')
       .trim()
-      .replace(/\s*;\s*/g, ' · ')
+      .replace(/\s*[,;]\s*/g, ' · ')
       .replace(/\s+/g, ' ');
     return '(' + score + ')' + (description ? ' ' + description : '');
   }
