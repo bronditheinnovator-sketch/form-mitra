@@ -68,15 +68,20 @@ function submissionMasterIndex_() {
     const jenis = masterNorm_(tipe) === 'vendor' ? applyOne_(mapJenis, jenisRaw) : '';
     const parentIdIndex = col[masterNorm_(MASTER_COL_PARENT_ID)];
     const parentId = parentIdIndex === undefined ? '' : String(row[parentIdIndex] || '').trim();
-    const key = masterSubmissionKey_(row[col.nama], tipe, jenis, row[col.lokasi], row[col['no telp']], parentId);
+    const personId = String(row[col[masterNorm_(MASTER_COL_PERSON_ID)]] || '').trim();
+    const roleId = String(row[col[masterNorm_(MASTER_COL_ROLE_ID)]] || '').trim();
+    const status = String(row[col[masterNorm_(MASTER_COL_SYNC)]] || '').trim();
     if (!String(row[col.nama] || '').trim() || !tipe) return;
 
-    const record = {
-      personId: String(row[col[masterNorm_(MASTER_COL_PERSON_ID)]] || '').trim(),
-      roleId: String(row[col[masterNorm_(MASTER_COL_ROLE_ID)]] || '').trim(),
-      status: String(row[col[masterNorm_(MASTER_COL_SYNC)]] || '').trim()
-    };
-    if (!out[key] || (record.status === 'OK' && out[key].status !== 'OK')) out[key] = record;
+    const record = { personId: personId, roleId: roleId, status: status };
+    // Data form lama dapat menyimpan ID Child di kolom Parent ID.
+    // Index kedua ID agar submission lama maupun baru tetap menemukan master yang sama.
+    const keys = [parentId, personId]
+      .filter((id, index, all) => id && all.indexOf(id) === index)
+      .map(id => masterSubmissionKey_(row[col.nama], tipe, jenis, row[col.lokasi], row[col['no telp']], id));
+    keys.forEach(key => {
+      if (!out[key] || (record.status === 'OK' && out[key].status !== 'OK')) out[key] = record;
+    });
   });
   return out;
 }
