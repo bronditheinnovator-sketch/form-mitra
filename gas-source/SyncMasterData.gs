@@ -249,8 +249,14 @@ function appendSubmissionMitraRows_(payload) {
     const rows = sh.getLastRow() > 1 ? sh.getRange(2, 1, sh.getLastRow() - 1, head.length).getDisplayValues() : [];
     const matchesByKey = {};
     rows.forEach((row, i) => {
-      const key = masterSubmissionKey_(row[col.nama], row[col.tipe], row[col['jenis vendor']], row[col.lokasi], row[col['no telp']], row[col[masterNorm_(MASTER_COL_PARENT_ID)]]);
-      (matchesByKey[key] = matchesByKey[key] || []).push(i + 2);
+      const parentId = String(row[col[masterNorm_(MASTER_COL_PARENT_ID)]] || '').trim();
+      const personId = String(row[col[masterNorm_(MASTER_COL_PERSON_ID)]] || '').trim();
+      // ID yang dikirim form bisa berupa Parent (pilihan baru) atau Child (pilihan/cache legacy).
+      const ids = [parentId, personId].filter((id, index, all) => id && all.indexOf(id) === index);
+      ids.forEach(id => {
+        const key = masterSubmissionKey_(row[col.nama], row[col.tipe], row[col['jenis vendor']], row[col.lokasi], row[col['no telp']], id);
+        (matchesByKey[key] = matchesByKey[key] || []).push(i + 2);
+      });
     });
     const add = [], statusCol = col[masterNorm_(MASTER_COL_SYNC)] + 1;
     (payload.mitra || []).forEach(m => {
