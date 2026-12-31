@@ -149,37 +149,60 @@ function getMitraRef_() {
 
   let out = [];
   try {
-    // Baca halaman personil langsung agar parent-only tetap muncul meskipun tidak punya relasi role di Sheet.
+    // Ambil semua personil sekali, lalu petakan Parent dan Child.
+    // Opsi kategori harus memakai role milik Child, tetapi ID pilihan tetap Parent.
     const pages = queryAll_(MASTER_DB_MITRA_ID);
     const roles = masterGetRoleIndex_().byId;
+    const byId = {};
+    pages.forEach(page => { byId[page.id] = page; });
+
     pages.forEach(page => {
-      const props = page.properties || {};
-      const parentProp = prop_(page, 'Parent item');
-      const parentIds = parentProp && parentProp.type === 'relation' ? parentProp.relation.map(x => x.id) : [];
-      if (parentIds.length) return; // Sub-item bukan opsi nama; yang dipilih selalu parent.
-      const childProp = prop_(page, 'Sub-item');
-      const childIds = childProp && childProp.type === 'relation' ? childProp.relation.map(x => x.id) : [];
+      const parentIds = prop_(page, 'Parent item');
+      const parentRelations = parentIds && parentIds.type === 'relation' ? parentIds.relation : [];
+      if (parentRelations.length) return; // Child tidak ditampilkan sebagai identitas terpisah.
+
       const name = masterTitle_(page, 'Nama');
       if (!name) return;
       const phoneProp = prop_(page, 'Phone');
       const telp = phoneProp && phoneProp.type === 'phone_number' ? phoneProp.phone_number || '' : '';
       const roleProp = prop_(page, 'DB Role Mitra');
-      const roleIds = roleProp && roleProp.type === 'relation' ? roleProp.relation.map(x => x.id) : [];
+      const ownRoleIds = roleProp && roleProp.type === 'relation' ? roleProp.relation.map(x => x.id) : [];
 
-      // Halaman parent (termasuk parent tanpa anak) hanya menjadi opsi nama.
-      if (childIds.length || !roleIds.length) {
-        out.push({ id: page.id, nama: name, tipe: '', jenis: '', lokasi: '', telp: telp, mode: 'parent' });
-        return;
+      // Legacy root yang masih menyimpan role langsung tetap didukung.
+      if (ownRoleIds.length) {
+        ownRoleIds.forEach(roleId => {
+          const role = roles[roleId];
+          if (!role) return;
+          out.push({ id: page.id, nama: name, tipe: role.tipe, jenis: role.jenis, lokasi: role.lokasi, telp: telp, mode: 'legacy' });
+        });
       }
 
-      // Legacy: satu halaman dapat memiliki beberapa role; pertahankan satu opsi per role dengan Page ID yang sama.
-      roleIds.forEach(roleId => {
-        const role = roles[roleId];
-        if (!role) return;
-        out.push({ id: page.id, nama: name, tipe: role.tipe, jenis: role.jenis, lokasi: role.lokasi, telp: telp, mode: 'legacy' });
+      // Role baru/normal berada pada Child. Petakan setiap role Child ke Parent ID.
+      const childProp = prop_(page, 'Sub-item');
+      const childIds = childProp && childProp.type === 'relation' ? childProp.relation.map(x => x.id) : [];
+      let childRoleCount = 0;
+      childIds.forEach(childId => {
+        const child = byId[childId];
+        if (!child) return;
+        const childRoleProp = prop_(child, 'DB Role Mitra');
+        const childRoleIds = childRoleProp && childRoleProp.type === 'relation' ? childRoleProp.relation.map(x => x.id) : [];
+        const childPhoneProp = prop_(child, 'Phone');
+        const childPhone = childPhoneProp && childPhoneProp.type === 'phone_number' ? childPhoneProp.phone_number || '' : '';
+        childRoleIds.forEach(roleId => {
+          const role = roles[roleId];
+          if (!role) return;
+          out.push({
+            id: page.id, nama: name, tipe: role.tipe, jenis: role.jenis,
+            lokasi: role.lokasi, telp: telp || childPhone, mode: 'legacy'
+          });
+          childRoleCount++;
+        });
       });
-      // Alias parent-selection: halaman legacy tetap dapat dipilih untuk role baru.
-      out.push({ id: page.id, nama: name, tipe: '', jenis: '', lokasi: '', telp: telp, mode: 'parent' });
+
+      // Parent tanpa role yang belum punya Child ber-role tetap tersedia untuk opsi "Mitra lain".
+      if (!ownRoleIds.length && !childRoleCount) {
+        out.push({ id: page.id, nama: name, tipe: '', jenis: '', lokasi: '', telp: telp, mode: 'parent' });
+      }
     });
   } catch (notionError) {
     // Kompatibilitas fallback: jika API Notion sementara gagal, gunakan daftar Sheet legacy.
