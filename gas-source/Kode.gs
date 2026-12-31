@@ -199,10 +199,10 @@ function getMitraRef_() {
         });
       });
 
-      // Parent tanpa role yang belum punya Child ber-role tetap tersedia untuk opsi "Mitra lain".
-      if (!ownRoleIds.length && !childRoleCount) {
-        out.push({ id: page.id, nama: name, tipe: '', jenis: '', lokasi: '', telp: telp, mode: 'parent' });
-      }
+      // Selalu sediakan identitas Parent untuk opsi "Mitra lain", termasuk Parent
+      // yang sudah memiliki role pada Child. Frontend mengecualikan Parent yang
+      // sudah cocok dengan role yang sedang dipilih agar tidak terjadi duplikasi.
+      out.push({ id: page.id, nama: name, tipe: '', jenis: '', lokasi: '', telp: telp, mode: 'parent' });
     });
   } catch (notionError) {
     // Kompatibilitas fallback: jika API Notion sementara gagal, gunakan daftar Sheet legacy.
