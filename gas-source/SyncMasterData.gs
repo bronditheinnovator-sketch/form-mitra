@@ -130,6 +130,55 @@ function masterMatchPerson_(byName, name, phone, roleId) {
   // With no phone number, only match if the same name already has this role relation.
   return candidates.filter(p => p.roleIds.indexOf(roleId) >= 0);
 }
+
+/** Salin properti identitas yang bisa ditulis; relasi role/parent-child tidak ikut disalin. */
+function masterCopyParentProperties_(page) {
+  const source = page && page.properties || {}, out = {};
+  const writable = ['title', 'rich_text', 'number', 'select', 'multi_select', 'status',
+    'date', 'checkbox', 'url', 'email', 'phone_number'];
+  Object.keys(source).forEach(name => {
+    if (['DB Role Mitra', 'Parent item', 'Sub-item'].indexOf(name) >= 0) return;
+    const p = source[name], type = p && p.type;
+    if (writable.indexOf(type) < 0 || p[type] == null) return;
+    out[name] = {};
+    out[name][type] = JSON.parse(JSON.stringify(p[type]));
+  });
+  return out;
+}
+
+/** Buat Parent kosong dari properti legacy, lalu pindahkan halaman legacy menjadi Child. */
+function masterConvertLegacyToParent_(legacyId, existingPeople, fallbackPhone) {
+  const legacy = notion_('get', 'pages/' + legacyId);
+  const name = masterTitle_(legacy, 'Nama');
+  if (!name) throw new Error('Nama halaman legacy kosong; Parent tidak dapat dibuat.');
+  const properties = masterCopyParentProperties_(legacy);
+  const parent = notion_('post', 'pages', {
+    parent: { database_id: MASTER_DB_MITRA_ID },
+    properties: properties
+  });
+  // Page ID legacy dipertahankan sebagai Child; hanya relasi Parent yang ditambahkan.
+  notion_('patch', 'pages/' + legacyId, {
+    properties: { 'Parent item': { relation: [{ id: parent.id }] } }
+  });
+  const old = existingPeople.byId[legacyId];
+  const phone = (old && old.phone) || fallbackPhone || '';
+  const parentRec = { id: parent.id, name: name, phone: phone, roleIds: [], parentId: '', subItemIds: [legacyId] };
+  existingPeople.byId[parent.id] = parentRec;
+  (existingPeople[masterNorm_(name)] = existingPeople[masterNorm_(name)] || []).push(parentRec);
+  if (old) old.parentId = parent.id;
+  return parent.id;
+}
+
+function masterCreateParentShell_(name, phone) {
+  const properties = { Nama: { title: [{ text: { content: String(name || '').slice(0, 2000) } }] } };
+  if (phone) properties.Phone = { phone_number: phone };
+  const page = notion_('post', 'pages', {
+    parent: { database_id: MASTER_DB_MITRA_ID },
+    properties: properties
+  });
+  return page.id;
+}
+
 function masterCreatePerson_(group) {
   const props = {
     Nama: { title: [{ text: { content: group.name.slice(0, 2000) } }] },
@@ -347,61 +396,33 @@ function syncMasterDataToNotion() {
       if (selectedParentId) {
         const selected = existingPeople.byId && existingPeople.byId[selectedParentId];
         if (!selected) {
-          rowMeta.push({ row: sheetRow, personId: '', roleId: role.id, status: 'ERROR: Parent Mitra tidak ditemukan di Notion' });
+          rowMeta.push({ row: sheetRow, personId: '', parentId: '', roleId: role.id, status: 'ERROR: Parent Mitra tidak ditemukan di Notion' });
           errors.push('Baris ' + sheetRow + ': Parent Mitra tidak ditemukan (' + name + ').');
           return;
         }
+        let targetParentId = selected.parentId || selected.id;
+        let parent = existingPeople.byId[targetParentId];
+        // Jika pilihan masih halaman legacy di level atas, buat Parent baru dan jadikan legacy sebagai Child.
+        if (!selected.parentId && !selected.subItemIds.length && selected.roleIds.length) {
+          targetParentId = masterConvertLegacyToParent_(selected.id, existingPeople, phone);
+          parent = existingPeople.byId[targetParentId];
+          peopleCreated++;
+          Utilities.sleep(350);
+        }
+        if (!parent) throw new Error('Parent Mitra hasil resolusi tidak ditemukan.');
         const children = Object.keys(existingPeople.byId || {}).map(id => existingPeople.byId[id]);
-        const child = children.find(p => p.parentId === selectedParentId && p.roleIds.indexOf(role.id) >= 0);
+        const child = children.find(p => p.parentId === targetParentId && p.roleIds.indexOf(role.id) >= 0);
         if (child) {
-          rowMeta.push({ row: sheetRow, personId: child.id, roleId: role.id, status: 'OK' });
+          rowMeta.push({ row: sheetRow, personId: child.id, parentId: targetParentId, roleId: role.id, status: 'OK' });
           return;
         }
-        // Convert legacy role-bearing parent into a shell, preserving its Page ID.
-        // Each existing role becomes a same-name child; the newly requested role becomes another child.
-        if (!selected.subItemIds.length && selected.roleIds.length) {
-          selected.roleIds.slice().forEach(existingRoleId => {
-            const childIdForLegacyRole = masterCreatePerson_({
-              name: selected.name, phone: selected.phone || phone,
-              roleIds: [existingRoleId], parentId: selectedParentId
-            });
-            const legacyChild = { id: childIdForLegacyRole, name: selected.name,
-              phone: selected.phone || phone, roleIds: [existingRoleId],
-              parentId: selectedParentId, subItemIds: [] };
-            existingPeople.byId[childIdForLegacyRole] = legacyChild;
-            (existingPeople[masterNorm_(selected.name)] = existingPeople[masterNorm_(selected.name)] || []).push(legacyChild);
-            selected.subItemIds.push(childIdForLegacyRole);
-            const personCol = col[masterNorm_(MASTER_COL_PERSON_ID)] + 1;
-            const roleCol = col[masterNorm_(MASTER_COL_ROLE_ID)] + 1;
-            const parentCol = parentIdIndex + 1;
-            const masterRows = sh.getRange(2, 1, sh.getLastRow() - 1, headers.length).getDisplayValues();
-            masterRows.forEach((existingRow, idx) => {
-              if (String(existingRow[personCol - 1] || '').trim() === selectedParentId &&
-                  String(existingRow[roleCol - 1] || '').trim() === existingRoleId) {
-                sh.getRange(idx + 2, personCol).setValue(childIdForLegacyRole);
-                sh.getRange(idx + 2, parentCol).setValue(selectedParentId);
-              }
-            });
-            Utilities.sleep(350);
-          });
-          notion_('patch', 'pages/' + selectedParentId, {
-            properties: { 'DB Role Mitra': { relation: [] } }
-          });
-          selected.roleIds = [];
-          const migratedChild = (existingPeople[masterNorm_(selected.name)] || [])
-            .find(p => p.parentId === selectedParentId && p.roleIds.indexOf(role.id) >= 0);
-          if (migratedChild) {
-            rowMeta.push({ row: sheetRow, personId: migratedChild.id, roleId: role.id, status: 'OK' });
-            return;
-          }
-        }
-        const childId = masterCreatePerson_({ name: name, phone: phone, roleIds: [role.id], parentId: selectedParentId });
-        const childRec = { id: childId, name: name, phone: phone, roleIds: [role.id], parentId: selectedParentId, subItemIds: [] };
+        const childId = masterCreatePerson_({ name: name, phone: phone, roleIds: [role.id], parentId: targetParentId });
+        const childRec = { id: childId, name: name, phone: phone, roleIds: [role.id], parentId: targetParentId, subItemIds: [] };
         existingPeople.byId[childId] = childRec;
         const nameKey = masterNorm_(name);
         (existingPeople[nameKey] = existingPeople[nameKey] || []).push(childRec);
-        selected.subItemIds.push(childId);
-        rowMeta.push({ row: sheetRow, personId: childId, roleId: role.id, status: 'OK' });
+        parent.subItemIds.push(childId);
+        rowMeta.push({ row: sheetRow, personId: childId, parentId: targetParentId, roleId: role.id, status: 'OK' });
         peopleCreated++;
         Utilities.sleep(350);
         return;
@@ -445,21 +466,39 @@ function syncMasterDataToNotion() {
   Object.keys(groups).forEach(k => {
     const g = groups[k];
     try {
-      const id = g.pageId ? masterUpdatePerson_(g) : masterCreatePerson_(g);
-      if (g.pageId) peopleUpdated++;
-      else peopleCreated++;
-      g.pageId = id;
-      g.rows.forEach(rn => {
-        const m = rowMeta.find(x => x.row === rn);
-        if (m) { m.personId = id; m.status = 'OK'; }
-      });
-      if (!existingPeople[masterNorm_(g.name)]) existingPeople[masterNorm_(g.name)] = [];
-      if (!existingPeople[masterNorm_(g.name)].some(p => p.id === id)) {
-        const rec = { id: id, name: g.name, phone: g.phone, roleIds: g.roleIds.slice(), parentId: '', subItemIds: [] };
-        existingPeople[masterNorm_(g.name)].push(rec);
-        if (existingPeople.byId) existingPeople.byId[id] = rec;
+      let parentId = '';
+      let person = g.pageId ? existingPeople.byId[g.pageId] : null;
+      if (person) {
+        if (person.parentId) parentId = person.parentId;
+        else if (person.subItemIds.length || !person.roleIds.length) parentId = person.id;
+        else parentId = masterConvertLegacyToParent_(person.id, existingPeople, g.phone);
+      } else {
+        parentId = masterCreateParentShell_(g.name, g.phone);
+        const parentRec = { id: parentId, name: g.name, phone: g.phone, roleIds: [], parentId: '', subItemIds: [] };
+        existingPeople.byId[parentId] = parentRec;
+        (existingPeople[masterNorm_(g.name)] = existingPeople[masterNorm_(g.name)] || []).push(parentRec);
+        peopleCreated++;
       }
-      Utilities.sleep(350);
+      const parent = existingPeople.byId[parentId];
+      g.rows.forEach(rn => {
+        const meta = rowMeta.find(x => x.row === rn);
+        if (!meta) return;
+        let child = Object.keys(existingPeople.byId).map(id => existingPeople.byId[id])
+          .find(p => p.parentId === parentId && p.roleIds.indexOf(meta.roleId) >= 0);
+        if (!child) {
+          const childId = masterCreatePerson_({ name: g.name, phone: g.phone, roleIds: [meta.roleId], parentId: parentId });
+          child = { id: childId, name: g.name, phone: g.phone, roleIds: [meta.roleId], parentId: parentId, subItemIds: [] };
+          existingPeople.byId[childId] = child;
+          (existingPeople[masterNorm_(g.name)] = existingPeople[masterNorm_(g.name)] || []).push(child);
+          parent.subItemIds.push(childId);
+          peopleCreated++;
+          Utilities.sleep(350);
+        }
+        meta.personId = child.id;
+        meta.parentId = parentId;
+        meta.status = 'OK';
+      });
+      if (g.pageId && person && person.id === parentId) peopleUpdated++;
     } catch (e) {
       g.rows.forEach(rn => {
         const m = rowMeta.find(x => x.row === rn);
@@ -471,13 +510,13 @@ function syncMasterDataToNotion() {
 
   const idPersonCol = col[masterNorm_(MASTER_COL_PERSON_ID)] + 1;
   const idRoleCol = col[masterNorm_(MASTER_COL_ROLE_ID)] + 1;
+  const parentCol = parentIdIndex + 1;
   const statusCol = col[masterNorm_(MASTER_COL_SYNC)] + 1;
 
   rowMeta.forEach(m => {
-    const g = m.groupKey ? groups[m.groupKey] : null;
-    if (g && g.pageId) m.personId = g.pageId;
     sh.getRange(m.row, idPersonCol).setValue(m.personId || '');
     sh.getRange(m.row, idRoleCol).setValue(m.roleId || '');
+    if (m.parentId !== undefined) sh.getRange(m.row, parentCol).setValue(m.parentId || '');
     sh.getRange(m.row, statusCol).setValue(m.status || '');
   });
 
