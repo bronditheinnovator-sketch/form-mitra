@@ -134,14 +134,29 @@ function masterMatchPerson_(byName, name, phone, roleId) {
 /** Salin properti identitas yang bisa ditulis; relasi role/parent-child tidak ikut disalin. */
 function masterCopyParentProperties_(page) {
   const source = page && page.properties || {}, out = {};
-  const writable = ['title', 'rich_text', 'number', 'select', 'multi_select', 'status',
-    'date', 'checkbox', 'url', 'email', 'phone_number'];
   Object.keys(source).forEach(name => {
     if (['DB Role Mitra', 'Parent item', 'Sub-item'].indexOf(name) >= 0) return;
-    const p = source[name], type = p && p.type;
-    if (writable.indexOf(type) < 0 || p[type] == null) return;
-    out[name] = {};
-    out[name][type] = JSON.parse(JSON.stringify(p[type]));
+    const p = source[name], type = p && p.type, value = p && p[type];
+    if (value == null) return;
+    let copied;
+    if (type === 'title' || type === 'rich_text') {
+      copied = (value || []).map(item => {
+        const content = item.plain_text || (item.text && item.text.content) || '';
+        if (!content) return null;
+        const text = { content: content.slice(0, 2000) };
+        if (item.text && item.text.link) text.link = item.text.link;
+        return { type: 'text', text: text };
+      }).filter(Boolean);
+    } else if (type === 'select' || type === 'status') {
+      copied = value ? { name: value.name } : null;
+    } else if (type === 'multi_select') {
+      copied = (value || []).map(item => ({ name: item.name }));
+    } else if (type === 'date') {
+      copied = value ? { start: value.start, end: value.end || null, time_zone: value.time_zone || null } : null;
+    } else if (['number', 'checkbox', 'url', 'email', 'phone_number'].indexOf(type) >= 0) {
+      copied = value;
+    } else return;
+    if (copied !== null) out[name] = { [type]: copied };
   });
   return out;
 }
