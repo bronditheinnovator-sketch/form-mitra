@@ -381,7 +381,7 @@ function appendJawaban_(payload, mitra, schema) {
       rec[P.lokasi.name] = payload.lokasi;
       rec[P.nama.name] = m.nama;
       rec[P.tipe.name] = m.tipe;
-      rec[P.jenis.name] = m.tipe === 'Mandor'? 'Mandor Sipil': (m.jenis || '');
+      rec[P.jenis.name] = m.tipe === 'Mandor' ? '' : (m.jenis || '');
       rec[P.telp.name] = m.telp;
       rec[MASTER_COL_PARENT_ID] = m.mitraPageId || '';
       rec[P.catatan.name] = m.catatan || '';
